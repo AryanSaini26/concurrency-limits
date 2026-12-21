@@ -1,0 +1,34 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify-release-on-executor-error]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=78a74b9878d38c4c048b0304ce12a162ab7b7222 -- concurrency-limits-core/src/main/java/com/netflix/concurrency/limits/executors/BlockingAdaptiveExecutor.java
+          if bash gradlew :concurrency-limits-core:test --tests '*BlockingAdaptiveExecutorTest' > /tmp/before.log 2>&1; then exit 1; fi
+          tail -60 /tmp/before.log
+          grep -F -- 'releasesOnDeferredTaskError' /tmp/before.log
+          git restore --source=HEAD -- concurrency-limits-core/src/main/java/com/netflix/concurrency/limits/executors/BlockingAdaptiveExecutor.java
+      - name: Test the fix
+        run: |
+          bash gradlew :concurrency-limits-core:test --tests '*BlockingAdaptiveExecutorTest'
+      - name: Run project tests
+        run: |
+          bash gradlew build
+          grep -h '<testsuite ' */build/test-results/test/TEST-*.xml |cut -c1-170
+
