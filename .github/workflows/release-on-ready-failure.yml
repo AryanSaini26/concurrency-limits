@@ -1,0 +1,30 @@
+name: Check release-on-ready-failure
+on:
+  push:
+    branches: [check/release-on-ready-failure]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Reproduce missing release
+        run: |
+          git restore --source=78a74b9878d38c4c048b0304ce12a162ab7b7222 -- concurrency-limits-grpc/src/main/java/com/netflix/concurrency/limits/grpc/server/ConcurrencyLimitServerInterceptor.java
+          if bash gradlew :concurrency-limits-grpc:test --tests '*ConcurrencyLimitServerInterceptorReadyTest' > /tmp/test 2>&1; then exit 1; fi
+          tail -55 /tmp/test
+          grep -F "readinessFailureReleasesOnceEvenIfCancelledLater" /tmp/test
+          git restore --source=HEAD -- concurrency-limits-grpc/src/main/java/com/netflix/concurrency/limits/grpc/server/ConcurrencyLimitServerInterceptor.java
+      - name: Build and run all module tests
+        run: |
+          bash gradlew build
+          grep -h '<testsuite ' */build/test-results/test/TEST-*.xml |cut -c1-165
