@@ -1,0 +1,38 @@
+name: Regression and full suite
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '8'
+      - name: Reproduce permit leaks
+        run: |
+          git checkout 78a74b9878d38c4c048b0304ce12a162ab7b7222 -- concurrency-limits-grpc/src/main/java/com/netflix/concurrency/limits/grpc/client/ConcurrencyLimitClientInterceptor.java
+          if ./gradlew :concurrency-limits-grpc:test --tests '*ConcurrencyLimitClientInterceptorTest.releasePermit*' > /tmp/base 2>&1; then exit 1; fi
+          tail -55 /tmp/base
+          grep -E 'releasePermit.*FAILED|2 tests completed, 2 failed' /tmp/base
+      - name: All Gradle modules
+        if: always()
+        run: |
+          git checkout HEAD -- concurrency-limits-grpc/src/main/java/com/netflix/concurrency/limits/grpc/client/ConcurrencyLimitClientInterceptor.java
+          ./gradlew --continue build
+      - name: Report test totals
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          suites = [ET.parse(p).getroot() for p in glob.glob('*/build/test-results/test/TEST-*.xml')]
+          print({k:sum(int(t.attrib[k]) for t in suites) for k in ['tests','skipped','failures','errors']})
+          for s in suites:
+              if 'ConcurrencyLimitClientInterceptorTest' in s.attrib['name']: print(s.attrib)
+          PY
